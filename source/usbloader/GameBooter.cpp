@@ -64,6 +64,8 @@
 #include "wad/nandtitle.h"
 #include "settings/GameTitles.h"
 #include "SystemMenu/SystemMenuResources.h"
+#include <optional>
+#include "riivolution/launcher.h"
 
 /* GCC 11 false positives */
 #if __GNUC__ > 10
@@ -128,7 +130,7 @@ int GameBooter::BootGCMode(struct discHdr *gameHdr)
 	return 0;
 }
 
-u32 GameBooter::BootPartition(char *dolpath, u8 videoselected, u8 alternatedol, u32 alternatedoloffset, struct discHdr &gameHdr)
+u32 GameBooter::BootPartition(char *dolpath, u8 videoselected, u8 alternatedol, u32 alternatedoloffset, struct discHdr &gameHdr, RiiDisc* riiConfig)
 {
 	gprintf("Booting partition IOS %u r%u\n", IOS_GetVersion(), IOS_GetRevision());
 	entry_point p_entry;
@@ -152,7 +154,7 @@ u32 GameBooter::BootPartition(char *dolpath, u8 videoselected, u8 alternatedol, 
 	Disc_SelectVMode(videoselected, false, NULL, NULL);
 
 	/* Run apploader */
-	ret = Apploader_Run(&p_entry, dolpath, alternatedol, alternatedoloffset);
+	ret = Apploader_Run(&p_entry, dolpath, alternatedol, alternatedoloffset, riiConfig, &gameHdr);
 
 	if (ret < 0)
 		return 0;
@@ -598,6 +600,15 @@ int GameBooter::BootGame(struct discHdr *gameHdr, const s8 useOcarina)
 	//! Load wip codes
 	load_wip_code(gameHeader.id);
 
+	std::vector<RiiDisc> riiDiscs;
+	std::optional<RiiDisc> riiDisc;
+
+	if (game_cfg->DoRiiv) {
+		ParseXMLs(&riiDiscs, &gameHeader);
+		riiDisc = CombineDiscs(&riiDiscs);
+		ParseConfigXMLs(&*riiDisc, &gameHeader);
+	}
+
 	//! Load Ocarina codes
 	if (ocarinaChoice)
 	{
@@ -673,11 +684,21 @@ int GameBooter::BootGame(struct discHdr *gameHdr, const s8 useOcarina)
 	GCGames::DestroyInstance();
 	Channels::DestroyInstance();
 
+	if (game_cfg->DoRiiv) {
+		RVL_SetFST(NULL, 0);
+		RVL_Patch(&*riiDisc, &gameHeader);
+
+		if (Launcher_RVL() != LauncherStatus::OK) {
+			gprintf("RVL launch failed.");
+			return -1;
+		}
+	}
+
 	//! Load main.dol or alternative dol into memory, start the game apploader and get game entrypoint
 	if (gameHeader.tid == 0)
 	{
 		gprintf("Game Boot\n");
-		AppEntrypoint = BootPartition(Settings.dolpath, videoChoice, alternatedol, alternatedoloffset, gameHeader);
+		AppEntrypoint = BootPartition(Settings.dolpath, videoChoice, alternatedol, alternatedoloffset, gameHeader, riiDisc ? &*riiDisc : NULL);
 		// Reading of game is done we can close devices now
 		ShutDownDevices(usbport);
 	}
@@ -717,19 +738,27 @@ int GameBooter::BootGame(struct discHdr *gameHdr, const s8 useOcarina)
 	//! Also, the new Wiimmfi server patch should be loaded into memory after
 	//! the code handler and the cheat codes.
 
-	if (PrivServChoice != PRIVSERV_WIIMMFI || memcmp(gameHeader.id, "RMC", 3) != 0)
+	if (game_cfg->DoRiiv)
 	{
-		//! Either the server is not Wiimmfi, or, if it is Wiimmfi, the game isn't MKWii - patch the old way
-		gamepatches(videoChoice, videoPatchDolChoice, aspectChoice, languageChoice, countrystrings, viChoice,
-					deflicker, disableMotor, disableSpeaker,
-					sneekChoice, Hooktype, videoWidth, returnToChoice, PrivServChoice, customAddress);
-	}
-	else
+		// disc is now loaded, we may do RVL mem patches
+		Launcher_PatchFST();
+	} 
+	else 
 	{
-		//! Wiimmfi patch for Mario Kart Wii - patch with PRIVSERV_OFF and handle all the patching within do_new_wiimmfi()
-		gamepatches(videoChoice, videoPatchDolChoice, aspectChoice, languageChoice, countrystrings, viChoice,
-					deflicker, disableMotor, disableSpeaker,
-					sneekChoice, Hooktype, videoWidth, returnToChoice, PRIVSERV_OFF, customAddress);
+		if (PrivServChoice != PRIVSERV_WIIMMFI || memcmp(gameHeader.id, "RMC", 3) != 0)
+		{
+			//! Either the server is not Wiimmfi, or, if it is Wiimmfi, the game isn't MKWii - patch the old way
+			gamepatches(videoChoice, videoPatchDolChoice, aspectChoice, languageChoice, countrystrings, viChoice,
+						deflicker, disableMotor, disableSpeaker,
+						sneekChoice, Hooktype, videoWidth, returnToChoice, PrivServChoice, customAddress);
+		}
+		else
+		{
+			//! Wiimmfi patch for Mario Kart Wii - patch with PRIVSERV_OFF and handle all the patching within do_new_wiimmfi()
+			gamepatches(videoChoice, videoPatchDolChoice, aspectChoice, languageChoice, countrystrings, viChoice,
+						deflicker, disableMotor, disableSpeaker,
+						sneekChoice, Hooktype, videoWidth, returnToChoice, PRIVSERV_OFF, customAddress);
+		}
 	}
 
 	//! Load Code handler if needed
@@ -742,29 +771,32 @@ int GameBooter::BootGame(struct discHdr *gameHdr, const s8 useOcarina)
 	if (patchFix480pChoice && !exclude_game(gameHeader.id, false))
 		PatchFix480p();
 
-	//! If we're NOT on Wiimmfi, patch the known RCE vulnerability in MKWii.
-	//! Wiimmfi will handle that on its own through the update payload.
-	//! This will also patch error 23400 for a couple games that still have official servers.
-	if (PrivServChoice != PRIVSERV_WIIMMFI)
-		patch_error_codes(gameHeader.id);
 
-	//! New Wiimmfi patch should be loaded last, after the codehandler, just before the call to the entry point
-	if (PrivServChoice == PRIVSERV_WIIMMFI && memcmp(gameHeader.id, "RMC", 3) == 0)
-	{
-		// all the cool new Wiimmfi stuff:
-		switch (do_new_wiimmfi())
+	if (!game_cfg->DoRiiv) {
+		//! If we're NOT on Wiimmfi, patch the known RCE vulnerability in MKWii.
+		//! Wiimmfi will handle that on its own through the update payload.
+		//! This will also patch error 23400 for a couple games that still have official servers.
+		if (PrivServChoice != PRIVSERV_WIIMMFI)
+			patch_error_codes(gameHeader.id);
+		//! New Wiimmfi patch should be loaded last, after the codehandler, just before the call to the entry point
+		if (PrivServChoice == PRIVSERV_WIIMMFI && memcmp(gameHeader.id, "RMC", 3) == 0)
 		{
-		case 0:
-			gprintf("Wiimmfi patch for Mario Kart Wii successful.\n");
-			break;
-		case -1:
-			gprintf("Could not determine game region for Wiimmfi patch - make sure the fourth char of the ID is one of [PEJK].\n");
-			break;
-		case -2:
-			gprintf("This image is already patched for Wiimmfi, no need to do so again.\n");
-			break;
+			// all the cool new Wiimmfi stuff:
+			switch (do_new_wiimmfi())
+			{
+			case 0:
+				gprintf("Wiimmfi patch for Mario Kart Wii successful.\n");
+				break;
+			case -1:
+				gprintf("Could not determine game region for Wiimmfi patch - make sure the fourth char of the ID is one of [PEJK].\n");
+				break;
+			case -2:
+				gprintf("This image is already patched for Wiimmfi, no need to do so again.\n");
+				break;
+			}
 		}
 	}
+
 
 	//! Jump to the entrypoint of the game - the last function of the USB Loader
 	gprintf("Jumping to game entrypoint: 0x%08x.\n", AppEntrypoint);

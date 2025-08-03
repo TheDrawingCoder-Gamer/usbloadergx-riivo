@@ -227,6 +227,7 @@ void GameLoadSM::SetOptionNames()
 	Options->SetName(Idx++, "%s", tr( "Game Lock" ));
 	Options->SetName(Idx++, "%s", tr( "Favorite Level" ));
 	Options->SetName(Idx++, "%s", tr( "Parental Control" ));
+	Options->SetName(Idx++, "%s", tr( "Riivolution Patches"));
 	Options->SetName(Idx++, "%s", tr( "Video Mode" ));
 	Options->SetName(Idx++, "%s", tr( "Dol Video Patch" ));
 	Options->SetName(Idx++, "%s", tr( "480p Pixel Fix Patch" ));
@@ -289,6 +290,9 @@ void GameLoadSM::SetOptionValues()
 
 	//! Settings: Parental Control
 	Options->SetValue(Idx++, "%s", tr(ParentalText[GameConfig.parentalcontrol]));
+
+	//! Settings: Riivolution Patches
+	Options->SetValue(Idx++, "%s", tr(OnOffText[GameConfig.DoRiiv]));
 
 	//! Settings: Video Mode
 	if (GameConfig.video == INHERIT)
@@ -522,6 +526,13 @@ int GameLoadSM::GetMenuInternal()
 	else if (ret == ++Idx)
 	{
 		if (++GameConfig.parentalcontrol >= 5) GameConfig.parentalcontrol = 0;
+	}
+
+	//! Settings: Riivolution Patches
+
+	else if (ret == ++Idx)
+	{
+		if (++GameConfig.DoRiiv >= MAX_ON_OFF) GameConfig.DoRiiv = OFF;
 	}
 
 	//! Settings: Video Mode

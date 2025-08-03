@@ -23,6 +23,14 @@
 #define IOCTL_DI_GETWBFSMODE	0xF5 // odip
 #define IOCTL_DI_DISABLERESET   0xF6 // odip
 
+/* d2x Riiv patches */
+#define IOCTL_DI_ADD_FILE 0xC1
+#define IOCTL_DI_ADD_PATCH 0xC2
+#define IOCTL_DI_ADD_SHIFT 0xC3
+#define IOCTL_DI_ADD_EMU   0xC6
+#define IOCTL_DI_SHIFT_BASE_SET 0xC8
+#define IOCTL_DI_DLC_DIR 0xCA
+
 /** Hermes IOS222 **/
 #define DI_SETWBFSMODE	0xfe
 
@@ -443,4 +451,72 @@ s32 WDVD_Eject(void)
 		return ret;
 
 	return (ret == 1) ? 0 : -ret;
+}
+
+s32 WDVD_RVL_AddFile(const char* filename) {
+	if (_di_fd < 0)
+		return _di_fd;
+
+
+
+	return IOS_Ioctl(_di_fd, IOCTL_DI_ADD_FILE, (void*)filename, strlen(filename) + 1, NULL, 0);
+}
+
+
+s32 WDVD_RVL_AddShift(u64 original, u64 offset, u32 length)
+{
+	if (_di_fd < 0)
+		return _di_fd;
+
+	inbuf[0] = length;
+	inbuf[1] = original >> 32;
+	inbuf[2] = original;
+	inbuf[3] = offset >> 32;
+	inbuf[4] = offset;
+	return IOS_Ioctl(_di_fd, IOCTL_DI_ADD_SHIFT, inbuf, 0x20, NULL, 0);
+}
+s32 WDVD_RVL_AddPatch(int file, u64 offset, u32 fileoffset, u32 length)
+{
+	if (_di_fd < 0)
+		return _di_fd;
+
+	inbuf[0] = file;
+	inbuf[1] = fileoffset;
+	inbuf[2] = offset >> 32;
+	inbuf[3] = offset;
+	inbuf[4] = length;
+	return IOS_Ioctl(_di_fd, IOCTL_DI_ADD_PATCH, inbuf, 0x20, NULL, 0);
+}
+
+s32 WDVD_RVL_AddEmu(const char* nandpath, const char* external, int clone)
+{
+	if (_di_fd < 0)
+		return _di_fd;
+	
+	ioctlv vec[3];
+	vec[0].data = (void*)nandpath;
+	vec[0].len = strlen(nandpath)+1;
+	vec[1].data = (void*)external;
+	vec[1].len = strlen(external)+1;
+	vec[2].data = &clone;
+	vec[2].len = sizeof(int);
+	return IOS_Ioctlv(_di_fd, IOCTL_DI_ADD_EMU, 3, 0, vec);
+}
+
+s32 WDVD_RVL_DLC(const char* path)
+{
+	if (_di_fd < 0)
+		return _di_fd;
+	
+	return IOS_Ioctl(_di_fd, IOCTL_DI_DLC_DIR, (void*)path, strlen(path) + 1, NULL, 0);
+}
+
+s32 WDVD_RVL_SetShiftBase(u64 shift) {
+	if (_di_fd < 0)
+		return _di_fd;
+	
+	inbuf[0] = shift >> 32;
+	inbuf[1] = shift;
+
+	return IOS_Ioctl(_di_fd, IOCTL_DI_SHIFT_BASE_SET, inbuf, 8, NULL, 0);
 }

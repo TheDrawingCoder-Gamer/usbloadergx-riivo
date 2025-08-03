@@ -10,6 +10,7 @@
 #include "patches/gamepatches.h"
 #include "patches/wip.h"
 #include "settings/SettingsEnums.h"
+#include "riivolution/riivolution.h"
 
 /* Apploader function pointers */
 typedef int (*app_main)(void **dst, int *size, int *offset);
@@ -27,7 +28,7 @@ static u8 *appldr = (u8 *) 0x81200000;
 /* Variables */
 static u32 buffer[0x20] ATTRIBUTE_ALIGN( 32 );
 
-s32 Apploader_Run(entry_point *entry, char * dolpath, u8 alternatedol, u32 alternatedoloffset)
+s32 Apploader_Run(entry_point *entry, char * dolpath, u8 alternatedol, u32 alternatedoloffset, RiiDisc* disc, struct discHdr* gameHdr)
 {
 	app_entry appldr_entry = NULL;
 	app_init appldr_init = NULL;
@@ -72,11 +73,15 @@ s32 Apploader_Run(entry_point *entry, char * dolpath, u8 alternatedol, u32 alter
 
 		RegisterDOL((u8 *) dst, len);
 
+		if (disc) {
+			RVL_PatchMemory(disc, gameHdr, dst, len);
+		}
+
 		DCFlushRange(dst, len);
 		ICInvalidateRange(dst, len);
 	}
 
-	*entry = appldr_final();
+	*entry = (entry_point)appldr_final();
 
 	/** Load alternate dol if set **/
 	if (alternatedol == ALT_DOL_FROM_SD_USB)

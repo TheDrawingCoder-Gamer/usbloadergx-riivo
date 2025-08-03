@@ -25,6 +25,12 @@ s32 WDVD_SetUSBMode(const u8 *, s32);
 s32 WDVD_Eject(void);
 s32 WDVD_Read_Disc_BCA(void *);
 s32 WDVD_SetFragList(int device, void *fraglist, int size);
+s32 WDVD_RVL_AddFile(const char* filename);
+s32 WDVD_RVL_AddShift(u64 original, u64 offset, u32 length);
+s32 WDVD_RVL_AddPatch(int file, u64 offset, u32 fileoffset, u32 length);
+s32 WDVD_RVL_AddEmu(const char* nandpath, const char* external, int clone);
+s32 WDVD_RVL_DLC(const char* path);
+s32 WDVD_RVL_SetShiftBase(u64 shiftbase);
 
 #ifdef __cplusplus
 }

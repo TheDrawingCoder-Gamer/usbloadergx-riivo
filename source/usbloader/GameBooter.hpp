@@ -19,6 +19,7 @@
 
 #include <gctypes.h>
 #include "usbloader/disc.h"
+#include "riivolution/riivolution_config.h"
 
 class GameBooter
 {
@@ -29,7 +30,7 @@ class GameBooter
 		static void SetupAltDOL(u8 * gameID, u8 &alternatedol, u32 &alternatedoloffset);
 		static void SetupNandEmu(u8 NandEmuMode, const char *NandEmuPath, struct discHdr &gameHeader);
 		static int SetupDisc(struct discHdr &gameHeader);
-		static u32 BootPartition(char * dolpath, u8 videoselected, u8 alternatedol, u32 alternatedoloffset, struct discHdr &gameHeader);
+		static u32 BootPartition(char * dolpath, u8 videoselected, u8 alternatedol, u32 alternatedoloffset, struct discHdr &gameHeader, RiiDisc* riiDisc);
 		static void ShutDownDevices(int gameUSBPort);
 		static int BootDIOSMIOS(struct discHdr *gameHdr);
 		static int BootDevolution(struct discHdr *gameHdr);
